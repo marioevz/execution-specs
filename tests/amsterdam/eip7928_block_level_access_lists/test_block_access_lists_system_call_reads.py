@@ -17,7 +17,6 @@ from execution_testing import (
     BlockAccessListExpectation,
     BlockchainTestFiller,
     BlockException,
-    BuilderPQRegistrationRequest,
     Environment,
     FeeSystemContractRequest,
     Fork,
@@ -26,7 +25,6 @@ from execution_testing import (
     SystemCallPhase,
     SystemContractInteractionTransaction,
     Transaction,
-    ValidatorPQRegistrationRequest,
 )
 from execution_testing.test_types.block_access_list.modifiers import (
     insert_storage_read,
@@ -41,13 +39,15 @@ pytestmark = pytest.mark.valid_from("Amsterdam")
 
 # Room for two blocks' worth of every request type in one enqueue block.
 BLOCK_GAS_LIMIT = 100_000_000
-# Request types whose queue stays empty, so their system calls only read the
-# queue's header. Two blocks' worth of EIP-8483 registrations of either kind
-# don't fit in a block.
-IDLE_REQUEST_TYPES: list[Type[FeeSystemContractRequest]] = [
-    ValidatorPQRegistrationRequest,
-    BuilderPQRegistrationRequest,
-]
+
+
+def _stays_idle(request_class: Type[FeeSystemContractRequest]) -> bool:
+    """
+    Return whether `request_class`'s queue stays empty, so its system calls
+    only read the queue's header: two blocks' worth of its requests don't fit
+    in a block.
+    """
+    return not request_class.beyond_max_fits_one_block
 
 
 def _queued_request_types(fork: Fork) -> list[Type[FeeSystemContractRequest]]:
@@ -157,7 +157,7 @@ def test_bal_pending_system_call_reads_vs_leftover_gas(
     pending_reads: dict[Address, list[int]] = {}
     post: dict[Address, Account] = {}
     for request_class in request_types:
-        if request_class in IDLE_REQUEST_TYPES:
+        if _stays_idle(request_class):
             pending_reads[request_class.system_contract_address] = (
                 _idle_queue_reads(request_class)
             )
@@ -219,7 +219,7 @@ def test_bal_pending_system_call_reads_vs_leftover_gas(
             storage_reads=pending_reads[address],
             storage_changes=(
                 []
-                if request_class in IDLE_REQUEST_TYPES
+                if _stays_idle(request_class)
                 else _drained_queue_changes(request_class, system_call_index)
             ),
         )

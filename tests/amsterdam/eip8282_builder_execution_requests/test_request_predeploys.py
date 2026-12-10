@@ -24,7 +24,6 @@ from execution_testing import (
     Block,
     BlockAccessListExpectation,
     BlockchainTestFiller,
-    BuilderPQRegistrationRequest,
     Bytecode,
     Environment,
     FeeSystemContractRequest,
@@ -40,7 +39,6 @@ from execution_testing import (
     Transaction,
     TransactionException,
     TransactionReceipt,
-    ValidatorPQRegistrationRequest,
     compute_create_address,
     create_op,
     relay_contract_code,
@@ -67,18 +65,15 @@ pytestmark = [
 
 CREATE2_SALT = 0x5A17
 
-# An EIP-8483 registration carries a 1556-byte proof, so the calldata of more
-# validator registrations than the target costs more gas than a transaction
-# can have, and more registrations of either kind than the per-block maximum
-# take more gas than a block has. The tests that queue that many leave them
-# out. `test_fee_from_stored_excess` covers the fee above the target for
-# every predeploy.
+# Some requests cost too much gas to queue in the numbers a few tests need
+# (each EIP-8483 registration verifies a proof). Their request classes say so
+# with `beyond_target_fits_one_transaction` and `beyond_max_fits_one_block`,
+# and those tests leave them out. `test_fee_from_stored_excess` covers the fee
+# above the target for every predeploy.
 TOO_LARGE_FOR_ONE_TRANSACTION = (
-    "more validator registrations than the target don't fit a transaction"
+    "more requests than the target don't fit a transaction"
 )
-TOO_LARGE_FOR_ONE_BLOCK = (
-    "more registrations than the maximum don't fit a block"
-)
+TOO_LARGE_FOR_ONE_BLOCK = "more requests than the maximum don't fit a block"
 
 
 def queued_count_changes(
@@ -166,8 +161,8 @@ def fee_probe(
     ],
 )
 @pytest.mark.filter_combinations(
-    lambda request_class, beyond_target, **_: not (
-        beyond_target and request_class is ValidatorPQRegistrationRequest
+    lambda request_class, beyond_target, **_: (
+        request_class.beyond_target_fits_one_transaction or not beyond_target
     ),
     reason=TOO_LARGE_FOR_ONE_TRANSACTION,
 )
@@ -316,7 +311,7 @@ def test_fee_getter(
 
 @pytest.mark.filter_combinations(
     lambda request_class, **_: (
-        request_class is not ValidatorPQRegistrationRequest
+        request_class.beyond_target_fits_one_transaction
     ),
     reason=TOO_LARGE_FOR_ONE_TRANSACTION,
 )
@@ -998,12 +993,10 @@ def test_request_gas_boundary(
     # Keep the boundary requests third and fourth: once the in-block count
     # passes `target_per_block` (two for exits and PQ builder registrations),
     # a request is priced on a higher count and takes a different path than
-    # the measured one. EIP-8483 registrations repeat the measured second
-    # request because different proofs can cost different gas.
-    repeat_measured = request_class in (
-        ValidatorPQRegistrationRequest,
-        BuilderPQRegistrationRequest,
-    )
+    # the measured one. Request classes whose requests don't all cost the
+    # same gas, such as EIP-8483 registrations, repeat the measured second
+    # request.
+    repeat_measured = not request_class.uniform_request_gas
     requests: List[FeeSystemContractRequest] = [
         request_class.from_index(min(i, 1) if repeat_measured else i).copy(
             fee=request_class.get_fee(0)
@@ -1102,10 +1095,7 @@ def test_request_gas_boundary(
     ],
 )
 @pytest.mark.filter_combinations(
-    lambda request_class, **_: (
-        request_class
-        not in (ValidatorPQRegistrationRequest, BuilderPQRegistrationRequest)
-    ),
+    lambda request_class, **_: request_class.beyond_max_fits_one_block,
     reason=TOO_LARGE_FOR_ONE_BLOCK,
 )
 @EIPChecklist.SystemContract.Test.ExcessiveGas.BlockGas()

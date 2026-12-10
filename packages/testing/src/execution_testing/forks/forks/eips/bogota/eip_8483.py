@@ -136,6 +136,12 @@ class ValidatorPQRegistrationRequest(FeeSystemContractRequest):
     pre_fork_fee: ClassVar[int] = PRE_FORK_PQ_REGISTRATION_REQUEST_FEE
     # Source address, then the 48-byte validator pubkey and 72-byte pq_data.
     slots_per_request: ClassVar[int] = 5
+    # Verifying a proof costs so much gas that a transaction can't queue more
+    # than the target, nor a block more than the maximum, and different
+    # proofs cost different gas.
+    beyond_target_fits_one_transaction: ClassVar[bool] = False
+    beyond_max_fits_one_block: ClassVar[bool] = False
+    uniform_request_gas: ClassVar[bool] = False
 
     def __bytes__(self) -> bytes:
         """Return the registration's attributes as bytes."""
@@ -211,6 +217,11 @@ class BuilderPQRegistrationRequest(FeeSystemContractRequest):
     pre_fork_fee: ClassVar[int] = PRE_FORK_PQ_REGISTRATION_REQUEST_FEE
     # Source address, then the 48-byte builder pubkey and 36-byte pq_data.
     slots_per_request: ClassVar[int] = 4
+    # Verifying a proof costs so much gas that a block can't queue more than
+    # the maximum, and different proofs cost different gas. The target is
+    # small enough for one transaction to go past it.
+    beyond_max_fits_one_block: ClassVar[bool] = False
+    uniform_request_gas: ClassVar[bool] = False
 
     def __bytes__(self) -> bytes:
         """Return the registration's attributes as bytes."""

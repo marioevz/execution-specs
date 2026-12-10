@@ -86,13 +86,6 @@ REQUEST_TYPE_BY_ADDRESS = {
 # Number of requests used for request types that have no per-block cap (e.g.
 # deposits), to exercise "many in a single block".
 UNCAPPED_REQUEST_SAMPLE = 18
-# Request types left out of the over-cap case. One more than the cap of
-# either kind of PQ registration costs more gas than a transaction can have,
-# and than the block has.
-OVER_CAP_EXCLUDED_REQUEST_TYPES: List[type[SystemContractRequest]] = [
-    ValidatorPQRegistrationRequest,
-    BuilderPQRegistrationRequest,
-]
 # Up to this many request types, the tests try every order of them. Past it
 # the number of orders grows too fast, so they try each rotation and its
 # reverse, which puts every type first and last.
@@ -189,9 +182,10 @@ def get_fork_permutations(fork: Fork) -> Generator[ParameterSet, None, None]:
     over_cap_interactions: List[SystemContractInteractionContract] = []
     ids: List[str] = []
     for rt in request_types:
-        if rt in OVER_CAP_EXCLUDED_REQUEST_TYPES:
-            continue
         if issubclass(rt, FeeSystemContractRequest):
+            # One more request than the cap has to fit in the block.
+            if not rt.beyond_max_fits_one_block:
+                continue
             cap = rt.max_per_block
         else:
             cap = UNCAPPED_REQUEST_SAMPLE

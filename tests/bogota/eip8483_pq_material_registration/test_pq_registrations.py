@@ -38,7 +38,7 @@ from .helpers import (
     seeded_records,
     with_both_registrations,
 )
-from .spec import ref_spec_8483
+from .spec import Spec, ref_spec_8483
 
 REFERENCE_SPEC_GIT_PATH = ref_spec_8483.git_path
 REFERENCE_SPEC_VERSION = ref_spec_8483.version
@@ -211,6 +211,77 @@ def test_invalid_proof_rejected(
         ],
         post={
             relay: Account(storage=relay_storage, balance=fee),
+            predeploy: Account(balance=fee, storage=record_storage(record, 0)),
+        },
+    )
+
+
+@pytest.mark.pre_alloc_mutable
+@with_both_registrations
+def test_registration_inhibited(
+    blockchain_test: BlockchainTestFiller,
+    pre: Alloc,
+    request_class: PQRequestClass,
+) -> None:
+    """
+    A registration to a predeploy whose queue is disabled reverts and queues
+    nothing; the end-of-block system call clears the inhibitor, and the same
+    registration in the next block is queued and dequeued.
+    """
+    predeploy = request_class.system_contract_address
+    pre.update_account(
+        predeploy,
+        storage={request_class.excess_slot: Spec.EXCESS_INHIBITOR},
+    )
+    fee = request_class.get_fee(0)
+    request = request_class.from_index(0).copy(fee=fee)
+    size = len(request.calldata)
+
+    def relay(success: int) -> tuple[Address, Storage]:
+        """Deploy a relay that registers and stores whether it succeeded."""
+        storage = Storage()
+        code = Op.CALLDATACOPY(0, 0, size) + Op.SSTORE(
+            storage.store_next(success, "registration_success"),
+            Op.CALL(Op.GAS, predeploy, fee, 0, size, 0, 0),
+        )
+        address = pre.deploy_contract(
+            code, balance=fee, storage=storage.canary()
+        )
+        return address, storage
+
+    inhibited_relay, inhibited_storage = relay(success=0)
+    cleared_relay, cleared_storage = relay(success=1)
+    record = request.with_source_address(cleared_relay)
+    sender = pre.fund_eoa()
+
+    blockchain_test(
+        pre=pre,
+        blocks=[
+            Block(
+                txs=[
+                    Transaction(
+                        sender=sender,
+                        to=inhibited_relay,
+                        data=request.calldata,
+                    )
+                ],
+                header_verify=Header(requests_hash=Requests()),
+            ),
+            Block(
+                txs=[
+                    Transaction(
+                        sender=sender, to=cleared_relay, data=request.calldata
+                    )
+                ],
+                header_verify=Header(requests_hash=Requests(record)),
+            ),
+        ],
+        post={
+            # The reverted call keeps its fee.
+            inhibited_relay: Account(storage=inhibited_storage, balance=fee),
+            cleared_relay: Account(storage=cleared_storage, balance=0),
+            # The excess is back to zero, and the dequeue leaves the record's
+            # slots behind.
             predeploy: Account(balance=fee, storage=record_storage(record, 0)),
         },
     )

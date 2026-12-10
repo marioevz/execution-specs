@@ -43,6 +43,7 @@ pytestmark = [
 @EIPChecklist.SystemContract.Test.ContractSubstitution.GasLimitFailure()
 @EIPChecklist.SystemContract.Test.ExcessiveGas.SystemCall()
 @generate_system_contract_error_test()  # type: ignore[arg-type]
+@pytest.mark.eels_base_coverage
 def test_system_contract_errors() -> None:
     """
     A registration predeploy that runs out of gas, reverts or throws in the
